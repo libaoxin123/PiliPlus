@@ -105,7 +105,7 @@ class TabsController extends GetxController {
   }
 
   void setMaxTabs(int value) {
-    maxTabs.value = value.clamp(2, 10);
+    maxTabs.value = value.clamp(2, 10).toInt();
     TabsStorage.setMaxCount(maxTabs.value);
   }
 

@@ -1,14 +1,21 @@
 name: build-desktop
 
+# 说明：PiliPlus 依赖对 Flutter SDK / material_ui / cupertino_ui 的源码级补丁
+# （lib/scripts/*.patch，由 lib/scripts/patch.ps1 应用）。
+# 不打补丁直接用官方 SDK 跑分析，会出现上百个 undefined_class / extends_non_class 报错，
+# 那不是业务代码的问题。所以这里每个任务都先打补丁，再分析或构建。
+
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - 'lib/**'
+      - 'assets/**'
       - 'windows/**'
       - 'linux/**'
       - 'macos/**'
       - 'pubspec.yaml'
+      - 'lib/scripts/**'
       - '.github/workflows/build-desktop.yml'
 
 concurrency:
@@ -16,28 +23,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  analyze:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.4'
+          flutter-version: '3.47.9'
           channel: stable
           cache: true
-      - name: pub get
-        run: flutter pub get
+      - name: apply sdk patches
+        run: pwsh lib/scripts/patch.ps1 -platform linux
       - name: analyze
         run: flutter analyze --no-fatal-infos
-      - name: build
-        run: flutter build windows --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: piliplus-windows-x64
-          path: build/windows/x64/runner/Release/
-          if-no-files-found: error
 
-  linux:
+  build-linux:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,21 +46,39 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libgtk-3-dev libmpv-dev mpv \
-            libblkid-dev liblzma-dev libsecret-1-dev libjsoncpp-dev libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev
+            libblkid-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.4'
+          flutter-version: '3.47.9'
           channel: stable
           cache: true
-      - name: pub get
-        run: flutter pub get
-      - name: analyze
-        run: flutter analyze --no-fatal-infos
+      - name: apply sdk patches
+        run: pwsh lib/scripts/patch.ps1 -platform linux
       - name: build
         run: flutter build linux --release
       - uses: actions/upload-artifact@v4
         with:
           name: piliplus-linux-x64
           path: build/linux/x64/release/bundle/
+          if-no-files-found: error
+
+  build-windows:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - name: apply sdk patches
+        run: pwsh lib/scripts/patch.ps1 -platform windows
+      - name: build
+        run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piliplus-windows-x64
+          path: build/windows/x64/runner/Release/
           if-no-files-found: error

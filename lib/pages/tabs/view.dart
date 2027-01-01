@@ -1,15 +1,16 @@
-import 'package:PiliPlus/models/common/tabs/tab_mode.dart';
+import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/tabs/controller.dart';
 import 'package:PiliPlus/pages/tabs/tab_item.dart';
 import 'package:PiliPlus/pages/tabs/tabs_routes.dart';
 import 'package:PiliPlus/pages/tabs/widgets/player_dock.dart';
 import 'package:PiliPlus/pages/tabs/widgets/tab_strip.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 桌面标签工作区：顶部标签条 + 每个标签一棵独立 Navigator。
 ///
-/// 说明：二级跳转（Get.toNamed）目前仍落在根 Navigator，标签内的会话栈只到一级页面。
+/// 说明：二级跳转（`Get.toNamed`）目前仍落在根 Navigator，标签内的会话栈只到一级页面。
 class TabsView extends StatefulWidget {
   const TabsView({super.key});
 
@@ -21,6 +22,13 @@ class _TabsViewState extends State<TabsView> {
   late final TabsController _controller = Get.put(TabsController());
 
   @override
+  void initState() {
+    super.initState();
+    // 首页/动态等页面会 Get.find<MainController>()，标签模式下由这里先把它建起来。
+    Get.putOrFind(MainController.new);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
@@ -29,7 +37,8 @@ class _TabsViewState extends State<TabsView> {
           if (tabs.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }
-          final index = _controller.activeIndex.value.clamp(0, tabs.length - 1);
+          final index =
+              _controller.activeIndex.value.clamp(0, tabs.length - 1).toInt();
           final mode = _controller.mode.value;
           return Column(
             children: [
