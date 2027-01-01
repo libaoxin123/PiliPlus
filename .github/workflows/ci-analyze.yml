@@ -1,0 +1,73 @@
+name: ci-analyze
+
+# 不需要 PR 的编译校验：推任何 feat/** 分支就自动跑，
+# 跑完把 analyze 日志提交回仓库的 ci/ 目录，方便直接读取报错。
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-analyze-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: setup flutter
+        continue-on-error: true
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          channel: stable
+          cache: true
+
+      - name: analyze and publish log
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p ci
+          LOG=ci/analyze.log
+          : > "$LOG"
+
+          echo "=== head ===" >> "$LOG"
+          git log -1 --pretty='%h %s' >> "$LOG" 2>&1 || true
+
+          echo "=== flutter version ===" >> "$LOG"
+          (flutter --version || echo "flutter-missing") >> "$LOG" 2>&1 || true
+          echo "=== dart version ===" >> "$LOG"
+          (dart --version || echo "dart-missing") >> "$LOG" 2>&1 || true
+
+          echo "=== pub get ===" >> "$LOG"
+          if (flutter pub get) >> "$LOG" 2>&1; then
+            echo "PUB_GET_OK" >> "$LOG"
+          else
+            echo "PUB_GET_FAILED" >> "$LOG"
+          fi
+
+          echo "=== analyze: tabs module ===" >> "$LOG"
+          flutter analyze --no-pub lib/pages/tabs lib/router/app_pages.dart >> "$LOG" 2>&1 || echo "ANALYZE_TABS_FAILED" >> "$LOG"
+
+          echo "=== analyze: whole lib ===" >> "$LOG"
+          flutter analyze --no-pub >> "$LOG" 2>&1 || echo "ANALYZE_ALL_FAILED" >> "$LOG"
+
+          echo "=== tail only, keep file small ==="
+          tail -c 150000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG" || true
+
+          git config user.name 'ci-bot'
+          git config user.email 'ci-bot@users.noreply.github.com'
+          git add ci/
+          git commit -m "ci: analyze log ${GITHUB_SHA:0:8} [skip ci]" || echo 'nothing to commit'
+          git push origin "HEAD:${GITHUB_REF_NAME}" || echo 'push failed'
