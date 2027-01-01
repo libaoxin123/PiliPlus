@@ -7,7 +7,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 顶部标签条：切换 / 关闭 / 新建 / 形态切换。
+/// 顶部标签条：切换 / 关闭 / 拖拽排序 / 新建 / 形态与上限。
 class TabStrip extends StatelessWidget {
   const TabStrip({super.key, required this.controller});
 
@@ -30,26 +30,32 @@ class TabStrip extends StatelessWidget {
         children: [
           Expanded(
             child: Obx(
-              () => SingleChildScrollView(
+              () => ReorderableListView.builder(
                 scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < controller.tabs.length; i++)
-                      _TabChip(
-                        tab: controller.tabs[i],
-                        selected: controller.activeIndex.value == i,
-                        onTap: () => controller.select(i),
-                        onClose: controller.tabs.length > 1
-                            ? () => controller.closeAt(i)
-                            : null,
-                      ),
-                  ],
+                buildDefaultDragHandles: false,
+                itemCount: controller.tabs.length,
+                onReorder: (oldIndex, newIndex) {
+                  var target = newIndex;
+                  if (target > oldIndex) target -= 1;
+                  controller.move(oldIndex, target);
+                },
+                itemBuilder: (context, index) => ReorderableDragStartListener(
+                  key: ValueKey(controller.tabs[index].id),
+                  index: index,
+                  child: _TabChip(
+                    tab: controller.tabs[index],
+                    selected: controller.activeIndex.value == index,
+                    onTap: () => controller.select(index),
+                    onClose: controller.tabs.length > 1
+                        ? () => controller.closeAt(index)
+                        : null,
+                  ),
                 ),
               ),
             ),
           ),
           IconButton(
-            tooltip: '新建标签',
+            tooltip: '新建标签 (Ctrl+T)',
             iconSize: 18,
             icon: const Icon(Icons.add),
             onPressed: () => _newTab(context),
@@ -66,6 +72,11 @@ class TabStrip extends StatelessWidget {
                   checked: controller.mode.value == mode,
                   child: Text(mode.label),
                 ),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'max',
+                child: Text('标签数量上限（当前 ${controller.maxTabs.value}）'),
+              ),
               const PopupMenuDivider(),
               const PopupMenuItem(
                 value: 'disable',
@@ -118,6 +129,14 @@ class TabStrip extends StatelessWidget {
       SmartDialog.showToast('已关闭，重启后回到单页面模式');
       return;
     }
+    if (value == 'max') {
+      final next = controller.maxTabs.value >= 10
+          ? 2
+          : controller.maxTabs.value + 1;
+      controller.setMaxTabs(next);
+      SmartDialog.showToast('标签上限：$next');
+      return;
+    }
     if (value.startsWith('mode:')) {
       final index = int.tryParse(value.substring(5));
       if (index != null && index >= 0 && index < TabMode.values.length) {
@@ -159,19 +178,27 @@ class _TabChip extends StatelessWidget {
             child: Row(
               children: [
                 if (destination != null)
-                  Icon(destination.icon, size: 15, color: selected ? theme.colorScheme.onSecondaryContainer : theme.colorScheme.outline),
+                  Icon(
+                    destination.icon,
+                    size: 15,
+                    color: selected
+                        ? theme.colorScheme.onSecondaryContainer
+                        : theme.colorScheme.outline,
+                  ),
                 const SizedBox(width: 6),
                 Text(
                   tab.title,
                   style: theme.textTheme.labelLarge?.copyWith(
-                    color: selected ? theme.colorScheme.onSecondaryContainer : null,
+                    color: selected
+                        ? theme.colorScheme.onSecondaryContainer
+                        : null,
                   ),
                 ),
                 if (onClose != null)
                   IconButton(
                     iconSize: 13,
                     visualDensity: VisualDensity.compact,
-                    tooltip: '关闭标签',
+                    tooltip: '关闭标签 (Ctrl+W)',
                     icon: const Icon(Icons.close),
                     onPressed: onClose,
                   )

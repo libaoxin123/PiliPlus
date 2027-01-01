@@ -1,16 +1,19 @@
-import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/models/common/tabs/tab_mode.dart';
 import 'package:PiliPlus/pages/tabs/controller.dart';
 import 'package:PiliPlus/pages/tabs/tab_item.dart';
 import 'package:PiliPlus/pages/tabs/tabs_routes.dart';
 import 'package:PiliPlus/pages/tabs/widgets/player_dock.dart';
 import 'package:PiliPlus/pages/tabs/widgets/tab_strip.dart';
-import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 桌面标签工作区：顶部标签条 + 每个标签一棵独立 Navigator。
 ///
-/// 说明：二级跳转（`Get.toNamed`）目前仍落在根 Navigator，标签内的会话栈只到一级页面。
+/// 快捷键：Ctrl+T 新开一个未打开的页面、Ctrl+W 关闭当前标签、
+/// Ctrl+Tab / Ctrl+Shift+Tab 前后切换、Ctrl+1~9 直跳。
+///
+/// 说明：二级跳转（Get.toNamed）仍落在根 Navigator，标签内只保存一级页面栈。
 class TabsView extends StatefulWidget {
   const TabsView({super.key});
 
@@ -21,47 +24,95 @@ class TabsView extends StatefulWidget {
 class _TabsViewState extends State<TabsView> {
   late final TabsController _controller = Get.put(TabsController());
 
-  @override
-  void initState() {
-    super.initState();
-    // 首页/动态等页面会 Get.find<MainController>()，标签模式下由这里先把它建起来。
-    Get.putOrFind(MainController.new);
+  static const List<LogicalKeyboardKey> _digits = [
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+    LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7,
+    LogicalKeyboardKey.digit8,
+    LogicalKeyboardKey.digit9,
+  ];
+
+  void _openNextFree() {
+    for (final destination in workspaceDestinations) {
+      if (_controller.tabs.every((tab) => tab.route != destination.route)) {
+        _controller.open(destination.route);
+        return;
+      }
+    }
+  }
+
+  void _closeCurrent() {
+    _controller.closeAt(_controller.activeIndex.value);
+  }
+
+  void _stepTab(int step) {
+    final length = _controller.tabs.length;
+    if (length < 2) return;
+    final next = (_controller.activeIndex.value + step) % length;
+    _controller.select(next < 0 ? next + length : next);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Obx(() {
-          final tabs = _controller.tabs;
-          if (tabs.isEmpty) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final index =
-              _controller.activeIndex.value.clamp(0, tabs.length - 1).toInt();
-          final mode = _controller.mode.value;
-          return Column(
-            children: [
-              if (mode.showStrip) TabStrip(controller: _controller),
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: IndexedStack(
-                        index: index,
-                        children: [
-                          for (final tab in tabs) _TabContent(tab: tab),
-                        ],
-                      ),
+        child: CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.keyT, control: true):
+                _openNextFree,
+            const SingleActivator(LogicalKeyboardKey.keyW, control: true):
+                _closeCurrent,
+            const SingleActivator(LogicalKeyboardKey.tab, control: true): () =>
+                _stepTab(1),
+            const SingleActivator(
+              LogicalKeyboardKey.tab,
+              control: true,
+              shift: true,
+            ): () => _stepTab(-1),
+            for (var index = 0; index < _digits.length; index++)
+              SingleActivator(_digits[index], control: true): () =>
+                  _controller.select(index),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Obx(() {
+              final tabs = _controller.tabs;
+              if (tabs.isEmpty) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final index = _controller.activeIndex.value.clamp(
+                0,
+                tabs.length - 1,
+              );
+              final mode = _controller.mode.value;
+              return Column(
+                children: [
+                  if (mode.showStrip) TabStrip(controller: _controller),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: IndexedStack(
+                            index: index,
+                            children: [
+                              for (final tab in tabs) _TabContent(tab: tab),
+                            ],
+                          ),
+                        ),
+                        if (mode.showPlayerDock)
+                          const SizedBox(width: 380, child: PlayerDock()),
+                      ],
                     ),
-                    if (mode.showPlayerDock)
-                      const SizedBox(width: 380, child: PlayerDock()),
-                  ],
-                ),
-              ),
-            ],
-          );
-        }),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
       ),
     );
   }
