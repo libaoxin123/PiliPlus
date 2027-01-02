@@ -1,7 +1,7 @@
 name: ci-analyze
 
-# 不需要 PR 的编译校验：推任何 feat/** 分支就自动跑，
-# 跑完把 analyze 日志提交回仓库的 ci/ 目录，方便直接读取报错。
+# 不需 PR 的编译校验：推任何 feat/** 分支就自动跑，
+# 跑完把 analyze 日志提交回仓库的 ci/analyze.log，方便直接读报错。
 on:
   push:
     branches:
@@ -26,11 +26,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: resolve flutter version from pubspec
+        id: ver
+        run: |
+          v=$(grep -E '^[[:space:]]+flutter:[[:space:]]' pubspec.yaml | head -1 | awk '{print $2}')
+          echo "pubspec pins flutter: $v"
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+
       - name: setup flutter
         continue-on-error: true
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.50.4
+          flutter-version: ${{ steps.ver.outputs.v }}
           channel: stable
           cache: true
 
@@ -45,9 +52,8 @@ jobs:
           echo "=== head ===" >> "$LOG"
           git log -1 --pretty='%h %s' >> "$LOG" 2>&1 || true
 
-          echo "=== flutter version ===" >> "$LOG"
+          echo "=== flutter / dart version ===" >> "$LOG"
           (flutter --version || echo "flutter-missing") >> "$LOG" 2>&1 || true
-          echo "=== dart version ===" >> "$LOG"
           (dart --version || echo "dart-missing") >> "$LOG" 2>&1 || true
 
           echo "=== pub get ===" >> "$LOG"
@@ -58,13 +64,11 @@ jobs:
           fi
 
           echo "=== analyze: tabs module ===" >> "$LOG"
-          flutter analyze --no-pub lib/pages/tabs lib/router/app_pages.dart >> "$LOG" 2>&1 || echo "ANALYZE_TABS_FAILED" >> "$LOG"
+          flutter analyze --no-pub lib/pages/tabs lib/router lib/utils/tabs_storage.dart lib/models/common/tabs >> "$LOG" 2>&1 \
+            || echo "ANALYZE_TABS_FAILED" >> "$LOG"
 
           echo "=== analyze: whole lib ===" >> "$LOG"
           flutter analyze --no-pub >> "$LOG" 2>&1 || echo "ANALYZE_ALL_FAILED" >> "$LOG"
-
-          echo "=== tail only, keep file small ==="
-          tail -c 150000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG" || true
 
           git config user.name 'ci-bot'
           git config user.email 'ci-bot@users.noreply.github.com'
