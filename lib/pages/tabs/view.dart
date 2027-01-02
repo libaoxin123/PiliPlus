@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/pages/tabs/controller.dart';
+import 'package:PiliPlus/pages/tabs/tab_history_observer.dart';
 import 'package:PiliPlus/pages/tabs/tab_item.dart';
 import 'package:PiliPlus/pages/tabs/tab_route_resolver.dart';
 import 'package:PiliPlus/pages/tabs/tabs_routes.dart';
@@ -74,6 +75,11 @@ class _TabsViewState extends State<TabsView> {
                 _openNextFree,
             const SingleActivator(LogicalKeyboardKey.keyW, control: true):
                 _closeCurrent,
+            // 浏览器习惯：Alt+← 后退、Alt+→ 前进
+            const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
+                _controller.goBack,
+            const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
+                _controller.goForward,
             const SingleActivator(LogicalKeyboardKey.tab, control: true): () =>
                 _stepTab(1),
             const SingleActivator(
@@ -107,7 +113,11 @@ class _TabsViewState extends State<TabsView> {
                           child: IndexedStack(
                             index: index,
                             children: [
-                              for (final tab in tabs) _TabContent(tab: tab),
+                              for (final tab in tabs)
+                                _TabContent(
+                                  tab: tab,
+                                  onNavChanged: _controller.notifyNavChanged,
+                                ),
                             ],
                           ),
                         ),
@@ -127,9 +137,10 @@ class _TabsViewState extends State<TabsView> {
 }
 
 class _TabContent extends StatelessWidget {
-  const _TabContent({required this.tab});
+  const _TabContent({required this.tab, required this.onNavChanged});
 
   final WorkspaceTab tab;
+  final VoidCallback onNavChanged;
 
   Route<dynamic> _route(RouteSettings settings) {
     return TabRouteResolver.build(settings) ??
@@ -149,7 +160,11 @@ class _TabContent extends StatelessWidget {
       ],
       // GetObserver 让 Get.arguments / Get.routing 跟着标签栈走；
       // routeObserver 让 RouteAware 页面在标签内也能收到前后台事件
-      observers: [routeObserver, GetObserver(null, Get.routing)],
+      observers: [
+        routeObserver,
+        GetObserver(null, Get.routing),
+        TabHistoryObserver(tab: tab, onChanged: onNavChanged),
+      ],
     );
   }
 }

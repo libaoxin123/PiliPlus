@@ -13,6 +13,9 @@ class TabsController extends GetxController {
   final Rx<TabMode> mode = TabsStorage.mode.obs;
   final RxInt maxTabs = TabsStorage.maxCount.obs;
 
+  /// 每帧导航变化（push / pop / 前进）时自增，标签条据此刷新前进后退按钮。
+  final RxInt navTick = 0.obs;
+
   int _seq = 0;
   bool _disposed = false;
   bool _guarding = false;
@@ -80,6 +83,43 @@ class TabsController extends GetxController {
       activeIndex.value = 0;
       syncActiveNavigator();
     }
+  }
+
+  WorkspaceTab? get activeTab {
+    final list = tabs;
+    if (list.isEmpty) return null;
+    return list[activeIndex.value.clamp(0, list.length - 1)];
+  }
+
+  bool get canGoBack => activeTab?.navigatorKey.currentState?.canPop() ?? false;
+
+  bool get canGoForward => activeTab?.forwardStack.isNotEmpty ?? false;
+
+  void notifyNavChanged() => navTick.value++;
+
+  void goBack() {
+    final navigator = activeTab?.navigatorKey.currentState;
+    if (navigator != null && navigator.canPop()) {
+      navigator.pop();
+    }
+  }
+
+  void goForward() {
+    final tab = activeTab;
+    if (tab == null || tab.forwardStack.isEmpty) return;
+    final settings = tab.forwardStack.removeLast();
+    final name = settings.name;
+    if (name == null) return;
+    tab.restoringHistory = true;
+    try {
+      tab.navigatorKey.currentState?.pushNamed(
+        name,
+        arguments: settings.arguments,
+      );
+    } finally {
+      tab.restoringHistory = false;
+    }
+    notifyNavChanged();
   }
 
   /// 打开（或切到）某个页面的标签。

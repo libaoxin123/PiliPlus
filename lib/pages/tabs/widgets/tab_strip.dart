@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models/common/tabs/tab_mode.dart';
 import 'package:PiliPlus/pages/tabs/controller.dart';
+import 'package:PiliPlus/pages/batch_download/view.dart';
 import 'package:PiliPlus/pages/tabs/tab_item.dart';
 import 'package:PiliPlus/pages/tabs/tabs_routes.dart';
 import 'package:PiliPlus/utils/tabs_storage.dart';
@@ -28,6 +29,19 @@ class TabStrip extends StatelessWidget {
       ),
       child: Row(
         children: [
+          // 固定在左侧的后退 / 前进（Alt+← / Alt+→ 同效）
+          _NavButton(
+            controller: controller,
+            tooltip: '后退 (Alt+←)',
+            icon: Icons.arrow_back,
+            forward: false,
+          ),
+          _NavButton(
+            controller: controller,
+            tooltip: '前进 (Alt+→)',
+            icon: Icons.arrow_forward,
+            forward: true,
+          ),
           Expanded(
             child: Obx(
               () => ReorderableListView.builder(
@@ -72,6 +86,11 @@ class TabStrip extends StatelessWidget {
               PopupMenuItem(
                 value: 'max',
                 child: Text('标签数量上限（当前 ${controller.maxTabs.value}）'),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'batch',
+                child: Text('批量下载稍后再看'),
               ),
               const PopupMenuDivider(),
               const PopupMenuItem(
@@ -120,6 +139,10 @@ class TabStrip extends StatelessWidget {
   }
 
   void _onMenu(BuildContext context, String value) {
+    if (value == 'batch') {
+      Get.to(() => const BatchDownloadPage());
+      return;
+    }
     if (value == 'disable') {
       TabsStorage.setEnabled(false);
       SmartDialog.showToast('已关闭，重启后回到单页面模式');
@@ -206,5 +229,38 @@ class _TabChip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 标签条左侧固定的小箭头：不可用时置灰。
+class _NavButton extends StatelessWidget {
+  const _NavButton({
+    required this.controller,
+    required this.tooltip,
+    required this.icon,
+    required this.forward,
+  });
+
+  final TabsController controller;
+  final String tooltip;
+  final IconData icon;
+  final bool forward;
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      // 读一下 navTick，导航变化时按钮状态才会跟着刷新
+      controller.navTick.value;
+      final enabled = forward ? controller.canGoForward : controller.canGoBack;
+      return IconButton(
+        tooltip: tooltip,
+        iconSize: 16,
+        visualDensity: VisualDensity.compact,
+        onPressed: enabled
+            ? (forward ? controller.goForward : controller.goBack)
+            : null,
+        icon: Icon(icon),
+      );
+    });
   }
 }
