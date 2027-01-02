@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:PiliPlus/http/download.dart';
@@ -84,6 +85,58 @@ abstract final class BatchDownloadService {
     }
     return (videoUrl, audioUrl);
   }
+
+  /// 并发队列：多个 worker 从队列里取任务，同一时刻最多 [concurrency] 条在跑。
+  ///
+  /// 失败会自动重试（[maxAttempts] 次，间隔逐次加长），重试仍失败就标红，
+  /// 交给页面上的「重试失败」按钮再统一补跑一次。
+  static Future<void> runQueue(
+    List<BatchTask> tasks, {
+    required BatchOutput output,
+    required String? ffmpeg,
+    int concurrency = 3,
+    int maxAttempts = 2,
+    void Function(BatchTask task)? onTaskChanged,
+  }) async {
+    if (tasks.isEmpty) return;
+    final queue = Queue<BatchTask>.of(tasks);
+
+    Future<void> work() async {
+      while (queue.isNotEmpty) {
+        final task = queue.removeFirst();
+        for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+          await run(
+            task,
+            output: output,
+            ffmpeg: ffmpeg,
+            onProgress: (value) {
+              onTaskChanged?.call(task);
+            },
+          );
+          if (task.state == BatchState.done) break;
+          if (attempt < maxAttempts) {
+            task
+              ..state = BatchState.waiting
+              ..progress = 0
+              ..message = '第 $attempt 次失败，重试中…';
+            onTaskChanged?.call(task);
+            await Future<void>.delayed(Duration(milliseconds: 700 * attempt));
+          }
+        }
+        onTaskChanged?.call(task);
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < concurrency.clamp(1, 6); i++) work(),
+    ]);
+  }
+
+  /// 失败任务再补跑一次（页面按钮用）。
+  static List<BatchTask> failedOf(List<BatchTask> tasks) => [
+    for (final task in tasks)
+      if (task.selected && task.state == BatchState.failed) task,
+  ];
 
   /// 下载 +（可选）合并一条，进度 0~1 通过 onProgress 回调。
   static Future<void> run(
