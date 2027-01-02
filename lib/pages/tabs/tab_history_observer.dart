@@ -21,6 +21,7 @@ class TabHistoryObserver extends NavigatorObserver {
     if (name != null && name != tab.route) {
       tab.forwardStack.add(settings);
     }
+    tab.topRoute = previousRoute?.settings.name ?? tab.route;
     onChanged();
   }
 
@@ -32,18 +33,25 @@ class TabHistoryObserver extends NavigatorObserver {
     if (!tab.restoringHistory) {
       tab.forwardStack.clear();
     }
+    tab.topRoute = route.settings.name ?? tab.topRoute;
     onChanged();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didRemove(route, previousRoute);
+    if (route.settings.name == tab.topRoute) {
+      tab.topRoute = previousRoute?.settings.name ?? tab.route;
+    }
     onChanged();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    if (oldRoute?.settings.name == tab.topRoute) {
+      tab.topRoute = newRoute?.settings.name ?? tab.route;
+    }
     onChanged();
   }
 }

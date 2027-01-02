@@ -15,4 +15,7 @@ class WorkspaceTab {
 
   /// 正在执行"前进"（这次 push 不该清空 forwardStack）。
   bool restoringHistory = false;
+
+  /// 当前栈顶路由名，用来判断这个标签是不是在放视频/直播这类沉浸页面。
+  String? topRoute;
 }

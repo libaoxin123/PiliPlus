@@ -81,6 +81,15 @@ final List<WorkspaceDestination> workspaceDestinations = [
   ),
 ];
 
+/// 会自己占满屏幕的沉浸式页面：进标签后要给它们整块画面，
+/// 播放坞这类侧栏必须让位，否则窄窗口里视频会被压成一条。
+const Set<String> immersiveRoutes = {
+  '/videoV',
+  '/liveRoom',
+  '/videoWeb',
+  '/ssWeb',
+};
+
 WorkspaceDestination? destinationOf(String route) {
   for (final destination in workspaceDestinations) {
     if (destination.route == route) return destination;

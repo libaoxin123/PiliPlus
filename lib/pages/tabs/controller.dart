@@ -95,6 +95,9 @@ class TabsController extends GetxController {
 
   bool get canGoForward => activeTab?.forwardStack.isNotEmpty ?? false;
 
+  /// 活动标签是否正停在沉浸式页面（视频 / 直播 / 内嵌页）。
+  bool get isImmersive => immersiveRoutes.contains(activeTab?.topRoute);
+
   void notifyNavChanged() => navTick.value++;
 
   void goBack() {

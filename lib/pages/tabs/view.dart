@@ -13,7 +13,8 @@ import 'package:material_ui/material_ui.dart';
 /// 桌面标签工作区：顶部标签条 + 每个标签一棵独立 Navigator。
 ///
 /// 快捷键：Ctrl+T 新开一个未打开的页面、Ctrl+W 关闭当前标签、
-/// Ctrl+Tab / Ctrl+Shift+Tab 前后切换、Ctrl+1~9 直跳。
+/// Ctrl+Tab / Ctrl+Shift+Tab 前后切换、Ctrl+1~9 直跳、
+/// Alt+← / Alt+→ 后退与前进。
 ///
 /// 二级跳转（`Get.toNamed`）通过把 `Get.key` 指向活动标签的 Navigator
 /// 收进标签栈：每个标签有自己的前进/返回历史，切走再切回还在原处。
@@ -103,6 +104,13 @@ class _TabsViewState extends State<TabsView> {
                 tabs.length - 1,
               );
               final mode = _controller.mode.value;
+              // 读 navTick：栈顶路由变了（比如进了视频页）要重算沉浸状态
+              _controller.navTick.value;
+              final immersive = _controller.isImmersive;
+              // 播放坞只在宽窗口且当前不是视频页时出现；
+              // 窄窗口里 380px 的侧栏会把画面挤成一条
+              final wide = MediaQuery.sizeOf(context).width >= 1100;
+              final dock = mode.showPlayerDock && wide && !immersive;
               return Column(
                 children: [
                   if (mode.showStrip) TabStrip(controller: _controller),
@@ -110,18 +118,33 @@ class _TabsViewState extends State<TabsView> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: IndexedStack(
-                            index: index,
-                            children: [
-                              for (final tab in tabs)
-                                _TabContent(
-                                  tab: tab,
-                                  onNavChanged: _controller.notifyNavChanged,
+                          // 标签内容区比窗口窄（标签条、播放坞都会吃掉宽度），
+                          // MediaQuery 得按真实可用尺寸重新下发，
+                          // 否则视频页仍按整窗宽度排版，画面被裁切或被挤压
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final media = MediaQuery.of(context);
+                              final size = constraints.biggest;
+                              return MediaQuery(
+                                data: size.isEmpty
+                                    ? media
+                                    : media.copyWith(size: size),
+                                child: IndexedStack(
+                                  index: index,
+                                  children: [
+                                    for (final tab in tabs)
+                                      _TabContent(
+                                        tab: tab,
+                                        onNavChanged:
+                                            _controller.notifyNavChanged,
+                                      ),
+                                  ],
                                 ),
-                            ],
+                              );
+                            },
                           ),
                         ),
-                        if (mode.showPlayerDock)
+                        if (dock)
                           const SizedBox(width: 380, child: PlayerDock()),
                       ],
                     ),
