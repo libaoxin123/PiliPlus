@@ -1,5 +1,7 @@
+import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/pages/tabs/controller.dart';
 import 'package:PiliPlus/pages/tabs/tab_item.dart';
+import 'package:PiliPlus/pages/tabs/tab_route_resolver.dart';
 import 'package:PiliPlus/pages/tabs/tabs_routes.dart';
 import 'package:PiliPlus/pages/tabs/widgets/player_dock.dart';
 import 'package:PiliPlus/pages/tabs/widgets/tab_strip.dart';
@@ -12,7 +14,8 @@ import 'package:material_ui/material_ui.dart';
 /// 快捷键：Ctrl+T 新开一个未打开的页面、Ctrl+W 关闭当前标签、
 /// Ctrl+Tab / Ctrl+Shift+Tab 前后切换、Ctrl+1~9 直跳。
 ///
-/// 说明：二级跳转（Get.toNamed）仍落在根 Navigator，标签内只保存一级页面栈。
+/// 二级跳转（`Get.toNamed`）通过把 `Get.key` 指向活动标签的 Navigator
+/// 收进标签栈：每个标签有自己的前进/返回历史，切走再切回还在原处。
 class TabsView extends StatefulWidget {
   const TabsView({super.key});
 
@@ -22,6 +25,12 @@ class TabsView extends StatefulWidget {
 
 class _TabsViewState extends State<TabsView> {
   late final TabsController _controller = Get.put(TabsController());
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.startNavigatorGuard();
+  }
 
   static const List<LogicalKeyboardKey> _digits = [
     LogicalKeyboardKey.digit1,
@@ -122,15 +131,25 @@ class _TabContent extends StatelessWidget {
 
   final WorkspaceTab tab;
 
+  Route<dynamic> _route(RouteSettings settings) {
+    return TabRouteResolver.build(settings) ??
+        MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => _MissingRoute(route: settings.name ?? ''),
+        );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final destination = destinationOf(tab.route);
     return Navigator(
       key: tab.navigatorKey,
-      onGenerateRoute: (settings) => MaterialPageRoute<void>(
-        settings: settings,
-        builder: (_) => destination?.builder() ?? _MissingRoute(route: tab.route),
-      ),
+      onGenerateRoute: _route,
+      onGenerateInitialRoutes: (_, initialRoute) => [
+        _route(RouteSettings(name: initialRoute)),
+      ],
+      // GetObserver 让 Get.arguments / Get.routing 跟着标签栈走；
+      // routeObserver 让 RouteAware 页面在标签内也能收到前后台事件
+      observers: [routeObserver, GetObserver(null, Get.routing)],
     );
   }
 }

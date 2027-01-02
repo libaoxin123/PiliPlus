@@ -1,7 +1,9 @@
 import 'package:PiliPlus/models/common/tabs/tab_mode.dart';
 import 'package:PiliPlus/pages/tabs/tab_item.dart';
+import 'package:PiliPlus/pages/tabs/tabs_navigator.dart';
 import 'package:PiliPlus/pages/tabs/tabs_routes.dart';
 import 'package:PiliPlus/utils/tabs_storage.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 
 /// 标签工作区的状态与持久化。
@@ -12,11 +14,49 @@ class TabsController extends GetxController {
   final RxInt maxTabs = TabsStorage.maxCount.obs;
 
   int _seq = 0;
+  bool _disposed = false;
+  bool _guarding = false;
 
   @override
   void onInit() {
     super.onInit();
     _restore();
+    startNavigatorGuard();
+  }
+
+  @override
+  void onClose() {
+    _disposed = true;
+    TabsNavigator.pointToRoot();
+    super.onClose();
+  }
+
+  /// 把 GetX 的无 context 导航指向当前活动标签。
+  ///
+  /// 之后所有 `Get.toNamed` / `Get.back` 都作用在标签自己的 Navigator 上，
+  /// 二级页面自然收进标签栈。
+  void syncActiveNavigator() {
+    final list = tabs;
+    if (list.isEmpty) {
+      TabsNavigator.pointToRoot();
+      return;
+    }
+    final index = activeIndex.value.clamp(0, list.length - 1);
+    TabsNavigator.pointTo(list[index]);
+  }
+
+  /// 每帧校正一次指针：GetMaterialApp 重建（切主题、换语言）会把
+  /// `Get.key` 拨回根 Navigator，不校正的话二级页又会整屏盖住标签条。
+  void startNavigatorGuard() {
+    if (_guarding || _disposed) return;
+    _guarding = true;
+    _guard();
+  }
+
+  void _guard() {
+    if (_disposed) return;
+    syncActiveNavigator();
+    SchedulerBinding.instance.addPostFrameCallback((_) => _guard());
   }
 
   void _restore() {
@@ -38,6 +78,7 @@ class TabsController extends GetxController {
       open(workspaceDestinations.first.route);
     } else {
       activeIndex.value = 0;
+      syncActiveNavigator();
     }
   }
 
@@ -49,6 +90,7 @@ class TabsController extends GetxController {
     final existIndex = tabs.indexWhere((tab) => tab.route == route);
     if (existIndex >= 0) {
       activeIndex.value = existIndex;
+      syncActiveNavigator();
       return tabs[existIndex];
     }
 
@@ -66,12 +108,14 @@ class TabsController extends GetxController {
     tabs.add(tab);
     activeIndex.value = tabs.length - 1;
     _save();
+    // 新标签的 Navigator 还没挂载，指针留到下帧校正
     return tab;
   }
 
   void select(int index) {
     if (index >= 0 && index < tabs.length) {
       activeIndex.value = index;
+      syncActiveNavigator();
     }
   }
 
@@ -82,6 +126,8 @@ class TabsController extends GetxController {
       activeIndex.value = tabs.length - 1;
     }
     _save();
+    // 关掉的正好是指针所在标签时立刻改指，别让导航落到已销毁的 Navigator 上
+    syncActiveNavigator();
   }
 
   void move(int oldIndex, int newIndex) {
@@ -95,6 +141,7 @@ class TabsController extends GetxController {
   void setMode(TabMode value) {
     mode.value = value;
     TabsStorage.setMode(value);
+    syncActiveNavigator();
     if (value == TabMode.single) {
       while (tabs.length > 1) {
         tabs.removeLast();
