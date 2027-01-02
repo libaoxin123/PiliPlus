@@ -34,11 +34,7 @@ class TabStrip extends StatelessWidget {
                 scrollDirection: Axis.horizontal,
                 buildDefaultDragHandles: false,
                 itemCount: controller.tabs.length,
-                onReorder: (oldIndex, newIndex) {
-                  var target = newIndex;
-                  if (target > oldIndex) target -= 1;
-                  controller.move(oldIndex, target);
-                },
+                onReorderItem: controller.move,
                 itemBuilder: (context, index) => ReorderableDragStartListener(
                   key: ValueKey(controller.tabs[index].id),
                   index: index,

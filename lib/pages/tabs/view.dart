@@ -1,4 +1,3 @@
-import 'package:PiliPlus/models/common/tabs/tab_mode.dart';
 import 'package:PiliPlus/pages/tabs/controller.dart';
 import 'package:PiliPlus/pages/tabs/tab_item.dart';
 import 'package:PiliPlus/pages/tabs/tabs_routes.dart';
