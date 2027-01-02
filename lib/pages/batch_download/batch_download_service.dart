@@ -90,6 +90,7 @@ abstract final class BatchDownloadService {
   ///
   /// 失败会自动重试（[maxAttempts] 次，间隔逐次加长），重试仍失败就标红，
   /// 交给页面上的「重试失败」按钮再统一补跑一次。
+  /// 重试是接着断点继续的，已下的分片不会白费。
   static Future<void> runQueue(
     List<BatchTask> tasks, {
     required BatchOutput output,
@@ -174,6 +175,15 @@ abstract final class BatchDownloadService {
         receiveTimeout: const Duration(minutes: 30),
       ),
     );
+    // 上次中断留下的残包就是续传起点
+    final resumeBytes =
+        (videoTmp.existsSync() ? videoTmp.lengthSync() : 0) +
+        (audioTmp != null && audioTmp.existsSync()
+            ? audioTmp.lengthSync()
+            : 0);
+    if (resumeBytes > 0) {
+      task.message = '断点续传：已存 ${formatSize(resumeBytes)}';
+    }
     final hasAudio = audioTmp != null;
     try {
       await _download(
@@ -196,6 +206,7 @@ abstract final class BatchDownloadService {
         ..message = '下载失败：$e';
       return;
     }
+    task.message = null;
 
     // 没有 ffmpeg 时，不管选了什么形态都只能保留分轨
     if (!output.needsMerge || ffmpeg == null) {
@@ -242,20 +253,76 @@ abstract final class BatchDownloadService {
     }
   }
 
+  /// 断点续传下载：目标文件已有内容就带 `Range: bytes=N-` 接着下。
+  ///
+  /// 服务器返回 206 时追加写；返回 200 说明不支持 Range（或链接换了内容），
+  /// 退化为从头覆盖，避免拼出坏文件。
   static Future<void> _download(
     Dio dio,
     String url,
     File file,
     void Function(double value) onProgress,
   ) async {
-    await dio.download(
+    final resumeFrom = file.existsSync() ? file.lengthSync() : 0;
+    final response = await dio.get<ResponseBody>(
       url,
-      file.path,
-      deleteOnError: true,
-      onReceiveProgress: (received, total) {
-        if (total > 0) onProgress(received / total);
-      },
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: {if (resumeFrom > 0) 'range': 'bytes=$resumeFrom-'},
+        validateStatus: (code) => code == 200 || code == 206,
+        receiveTimeout: const Duration(minutes: 30),
+      ),
     );
+    final body = response.data;
+    if (body == null) throw const HttpException('响应没有内容');
+    final partial = response.statusCode == 206;
+    // 不支持续传就从 0 覆盖，否则会拼出前半段是旧内容的坏文件
+    if (!partial && file.existsSync()) await file.delete();
+    final start = partial ? resumeFrom : 0;
+    final total = _totalBytes(response, start);
+    final sink = file.openWrite(
+      mode: start > 0 ? FileMode.append : FileMode.write,
+    );
+    var received = 0;
+    try {
+      await for (final chunk in body.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) {
+          onProgress(((start + received) / total).clamp(0.0, 1.0));
+        }
+      }
+    } finally {
+      await sink.flush();
+      await sink.close();
+    }
+    // 没下完就抛错，让外层重试接着续，而不是把残包交给 ffmpeg
+    if (total > 0 && start + received != total) {
+      throw HttpException('只下到 ${start + received}/$total 字节');
+    }
+  }
+
+  /// 从 Content-Range 或 Content-Length 推断这条流的总字节数。
+  static int _totalBytes(Response<ResponseBody> response, int start) {
+    final range = response.headers.value('content-range');
+    if (range != null) {
+      final slash = range.lastIndexOf('/');
+      if (slash >= 0) {
+        final total = int.tryParse(range.substring(slash + 1));
+        if (total != null && total > 0) return total;
+      }
+    }
+    final length =
+        int.tryParse(response.headers.value('content-length') ?? '') ?? 0;
+    return length > 0 ? start + length : 0;
+  }
+
+  static String formatSize(int bytes) {
+    if (bytes >= 1 << 20) {
+      return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1 << 10) return '${(bytes / (1 << 10)).toStringAsFixed(0)} KB';
+    return '$bytes B';
   }
 
   static Future<void> _deleteQuietly(File file) async {
