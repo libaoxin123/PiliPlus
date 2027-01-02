@@ -4,7 +4,7 @@ import 'package:PiliPlus/utils/ffmpeg_probe.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 批量下载页：素材取「稍后再看」，勾选后按选定形态逐个下载。
+/// 批量下载页：素材取「稍后再看」，勾选后按选定形态并发下载。
 class BatchDownloadPage extends StatefulWidget {
   const BatchDownloadPage({super.key});
 
@@ -48,25 +48,42 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
 
   int get _selectedCount => _tasks.where((task) => task.selected).length;
 
-  Future<void> _start() async {
-    final pending = _tasks
-        .where((task) => task.selected && task.state != BatchState.done)
-        .toList();
+  /// 同时最多跑几条，靠 worker 数量控制，不另加设置项。
+  static const int _concurrency = 3;
+
+  int get _failedCount => _tasks
+      .where((task) => task.selected && task.state == BatchState.failed)
+      .length;
+
+  Future<void> _start() => _run(
+    [
+      for (final task in _tasks)
+        if (task.selected && task.state != BatchState.done) task,
+    ],
+  );
+
+  Future<void> _retryFailed() => _run(
+    [
+      for (final task in BatchDownloadService.failedOf(_tasks)) task
+        ..state = BatchState.waiting
+        ..progress = 0
+        ..message = null,
+    ],
+  );
+
+  Future<void> _run(List<BatchTask> pending) async {
     if (pending.isEmpty) return;
     setState(() => _running = true);
-    for (final task in pending) {
-      if (!mounted) return;
-      await BatchDownloadService.run(
-        task,
-        output: _output,
-        ffmpeg: _ffmpeg,
-        onProgress: (value) {
-          if (!mounted) return;
-          setState(() => task.progress = value);
-        },
-      );
-      if (mounted) setState(() {});
-    }
+    await BatchDownloadService.runQueue(
+      pending,
+      output: _output,
+      ffmpeg: _ffmpeg,
+      concurrency: _concurrency,
+      // 每条任务每次进度变化都刷新一下，多个任务同时跑也能各自推进
+      onTaskChanged: (task) {
+        if (mounted) setState(() {});
+      },
+    );
     if (mounted) setState(() => _running = false);
   }
 
@@ -141,13 +158,29 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: FilledButton(
-                  onPressed: _running || _selectedCount == 0 ? null : _start,
-                  child: Text(
-                    _running
-                        ? '下载中…'
-                        : '开始下载 $_selectedCount 个（${_output.label}）',
-                  ),
+                child: Row(
+                  children: [
+                    if (_failedCount > 0) ...[
+                      TextButton.icon(
+                        onPressed: _running ? null : _retryFailed,
+                        icon: const Icon(Icons.refresh),
+                        label: Text('重试失败 $_failedCount'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _running || _selectedCount == 0
+                            ? null
+                            : _start,
+                        child: Text(
+                          _running
+                              ? '并发下载中（$_concurrency 条同时跑）…'
+                              : '开始下载 $_selectedCount 个（${_output.label}）',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
