@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
+import 'package:PiliPlus/pages/player_window/danmaku_overlay.dart';
 import 'package:PiliPlus/pages/player_window/player_window_args.dart';
 import 'package:PiliPlus/pages/player_window/player_window_service.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
@@ -75,6 +76,18 @@ class _PlayerWindowViewState extends State<PlayerWindowView> {
   bool _playing = false;
   bool _dragging = false;
   double _dragValue = 0;
+  bool _danmakuOn = true;
+  int _lastReportMs = 0;
+
+  /// 子窗口 → 主窗口的进度通道（单向模式，主窗口侧注册 handler）。
+  static const WindowMethodChannel _channel = WindowMethodChannel(
+    PlayerWindowService.channelName,
+    mode: ChannelMode.unidirectional,
+  );
+
+  void _reportProgress(int positionMs, {String method = 'progress'}) {
+    _channel.invokeMethod(method, {'position': positionMs}).catchError((_) {});
+  }
 
   @override
   void initState() {
@@ -99,7 +112,14 @@ class _PlayerWindowViewState extends State<PlayerWindowView> {
     });
     _subs.add(
       player.stream.position.listen((value) {
-        if (!mounted || _dragging) return;
+        if (!mounted) return;
+        final ms = value.inMilliseconds;
+        // 每秒回传一次给主窗口，用于关窗后续播
+        if ((ms - _lastReportMs).abs() >= 1000) {
+          _lastReportMs = ms;
+          _reportProgress(ms);
+        }
+        if (_dragging) return;
         setState(() => _position = value);
       }),
     );
@@ -183,6 +203,8 @@ class _PlayerWindowViewState extends State<PlayerWindowView> {
 
   Future<void> _close() async {
     await _player?.pause();
+    // 先把最后位置甩给主窗口再关，主窗口据此续播
+    _reportProgress(_position.inMilliseconds, method: 'closed');
     _window?.close();
     await PlayerWindowService.close();
   }
@@ -234,10 +256,21 @@ class _PlayerWindowViewState extends State<PlayerWindowView> {
           Expanded(
             child: videoController == null
                 ? const Center(child: CircularProgressIndicator())
-                : Video(
-                    controller: videoController,
-                    controls: NoVideoControls,
-                    fill: Colors.black,
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Video(
+                        controller: videoController,
+                        controls: NoVideoControls,
+                        fill: Colors.black,
+                      ),
+                      if (_player case final player?)
+                        PlayerWindowDanmaku(
+                          cid: widget.args.cid,
+                          player: player,
+                          visible: _danmakuOn,
+                        ),
+                    ],
                   ),
           ),
           SizedBox(
@@ -277,7 +310,17 @@ class _PlayerWindowViewState extends State<PlayerWindowView> {
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
-                const SizedBox(width: 12),
+                IconButton(
+                  tooltip: _danmakuOn ? '关闭弹幕' : '打开弹幕',
+                  iconSize: 20,
+                  icon: Icon(
+                    _danmakuOn
+                        ? Icons.subtitles
+                        : Icons.subtitles_off_outlined,
+                  ),
+                  onPressed: () => setState(() => _danmakuOn = !_danmakuOn),
+                ),
+                const SizedBox(width: 4),
               ],
             ),
           ),
