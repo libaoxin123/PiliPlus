@@ -9,6 +9,7 @@ import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
+import 'package:PiliPlus/pages/tabs/tabs_navigator.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/router/app_pages.dart';
 import 'package:PiliPlus/services/account_service.dart';
@@ -205,7 +206,7 @@ void main() async {
       window
         ..titleBarStyle = useContentUnderTitleBar || showTitleBar
             ? .normal
-            : .hidden
+        : .hidden
         ..isWindowControlButtonsVisible = true
         ..bounds = calcWindowBounds()
         ..minimumSize = DeviceUtils.desktopMinSize
@@ -295,6 +296,10 @@ class MyApp extends StatelessWidget {
     final (light, dark) = getAllTheme();
     return GetMaterialApp(
       title: Constants.appName,
+      // 显式固定根 Navigator：不指定的话 GetMaterialApp 重建时会拿
+      // 当时 Get.key 指向的对象当根 key，而标签工作区正是把 Get.key
+      // 指向了活动标签，会撞 GlobalKey
+      navigatorKey: TabsNavigator.root,
       theme: light,
       darkTheme: dark,
       themeMode: ThemeUtils.themeMode = Pref.themeMode,
